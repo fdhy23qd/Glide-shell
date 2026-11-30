@@ -111,8 +111,8 @@ Glide Shell работает **службой systemd** `glide-shell.service` (�
 ```sh
 systemctl --user status glide-shell          # состояние
 systemctl --user restart glide-shell         # перезапуск
-journalctl --user -u glide-shell -f          # лог; в начале — строка `Glide Shell v2.19`
-glide-shell doctor                           # проверка: что сломано и как исправить
+journalctl --user -u glide-shell -f          # лог; в начале — строка `Glide Shell v2.20`
+glide-shell doctor             —              # проверка: что сломано и как исправить
 ```
 **Проверка** (`glide-shell doctor` или «Поведение» → «Проверить установку»): зависимости, служба (работает,
 перезапуски, устаревший файл), второй экземпляр и другие оболочки рядом (DMS, чужой сервер уведомлений), осиротевшие
