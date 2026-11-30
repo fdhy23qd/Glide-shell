@@ -6,6 +6,11 @@ cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
 state="${XDG_STATE_HOME:-$HOME/.local/state}"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 dst="$cfg/quickshell/glide-shell"
+echo $src 
+echo $cfg 
+echo $state 
+echo $data 
+echo $dst 
 if [ "$src" = "$(cd "$dst" 2>/dev/null && pwd)" ]; then
     echo "install.sh запущен из установленной копии ($dst) — запусти его из исходной папки" >&2
     exit 1
