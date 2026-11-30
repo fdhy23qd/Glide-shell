@@ -273,7 +273,7 @@ PanelWindow {
                     Text {
                         anchors.centerIn: parent
                         text: "⚙"
-                        font.pixelSize: Theme.fs(36)
+                        font.pixelSize: Theme.fs(32)
                         color: root.settingsOpen ? Theme.accentText : Theme.textVariant
                         rotation: root.settingsOpen ? 90 : (gma.containsMouse ? 30 : 0)
                         Behavior on rotation { NumberAnimation { duration: Prefs.ms(320); easing.type: Easing.OutBack } }
