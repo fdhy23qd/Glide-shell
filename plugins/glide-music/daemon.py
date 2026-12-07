@@ -23,8 +23,8 @@ class Engine(QObject):
     tagsReady = pyqtSignal(object)
     artworkReady = pyqtSignal(str)
     def __init__(self):
-        self.app = QCoreApplication([])
         super().__init__()
+        self.app = QCoreApplication([])
         self.player = QMediaPlayer()
         self.audio = QAudioOutput()
         self.player.setAudioOutput(self.audio)
