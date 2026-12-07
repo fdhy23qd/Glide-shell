@@ -282,9 +282,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/cover"):
             try:
                 data = COVER.read_bytes()
-                if data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+                if data.startswith(b"\x89PNG\r\n\x1a\n"):
                     content_type = "image/png"
-                elif data.startswith(b"\\xff\\xd8\\xff"):
+                elif data.startswith(b"\xff\\xd8\xff"):
                     content_type = "image/jpeg"
                 elif data.startswith((b"GIF87a", b"GIF89a")):
                     content_type = "image/gif"
