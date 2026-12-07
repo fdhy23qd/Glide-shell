@@ -4,15 +4,31 @@
   "name": "Glide Music",
   "icon": "󰐌",
   "author": "Glide",
-  "description": "Личная музыкальная библиотека с MPRIS и Discord Rich Presence",
-  "category": "media",
-  "categoryName": "Музыка",
+  "description": "Отдельный музыкальный плеер с собственной библиотекой, очередью, MPRIS и Discord Rich Presence",
+  "category": "glide-music",
+  "categoryName": "Glide Music",
   "categoryIcon": "󰐌",
-  "permissions": ["exec", "network"],
-  "daemon": ["python3", "{dir}/daemon.py"],
+  "permissions": [
+    "exec",
+    "network"
+  ],
+  "daemon": [
+    "python3",
+    "{dir}/daemon.py"
+  ],
   "qml": "Music.qml",
   "settings": [
-    { "key": "discord", "type": "toggle", "label": "Discord Rich Presence", "default": true },
-    { "key": "library", "type": "text", "label": "Папка с музыкой", "default": "" }
+    {
+      "key": "discord",
+      "type": "toggle",
+      "label": "Discord Rich Presence",
+      "default": true
+    },
+    {
+      "key": "library",
+      "type": "text",
+      "label": "Папка с музыкой",
+      "default": ""
+    }
   ]
 }
