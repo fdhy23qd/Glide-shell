@@ -284,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = COVER.read_bytes()
                 if data.startswith(b"\x89PNG\r\n\x1a\n"):
                     content_type = "image/png"
-                elif data.startswith(b"\xff\\xd8\xff"):
+                elif data.startswith(bytes((255, 216, 255))):
                     content_type = "image/jpeg"
                 elif data.startswith((b"GIF87a", b"GIF89a")):
                     content_type = "image/gif"
