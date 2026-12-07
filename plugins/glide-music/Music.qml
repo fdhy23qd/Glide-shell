@@ -1,151 +1,303 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Services.Mpris
 import qs
 
-// Плеер на встроенном в Quickshell MPRIS. Клик по названию плеера переключает между несколькими.
+// Самостоятельный интерфейс Glide Music. Не использует Quickshell MPRIS players.
 ColumnLayout {
-    id: m
+    id: root
     property var api
-    readonly property color accent: api && api.accent ? api.accent : Theme.accent   // акцент из настроек панели
-    readonly property color accentText: api && api.accentText ? api.accentText : Theme.accentText   // текст на акценте
-    property var chosen: null
-    readonly property var player: pick()
-    spacing: 10
+    property var state: ({})
+    property string folder: api && api.settings ? (api.settings.library || "") : ""
+    property string errorText: ""
+    property bool busy: false
+    spacing: 12
 
-    function pick() {
-        var vs = Mpris.players.values
-        if (chosen) for (var j = 0; j < vs.length; j++) if (vs[j] === chosen) return chosen
-        for (var i = 0; i < vs.length; i++) if (vs[i].isPlaying) return vs[i]
-        return vs.length ? vs[0] : null
+    readonly property color accent: api && api.accent ? api.accent : Theme.accent
+    readonly property var library: state.library || []
+    readonly property var track: state.track || ({})
+    readonly property bool playing: !!state.playing
+    readonly property int duration: Number(state.duration || 0)
+    readonly property int position: Number(state.position || 0)
+
+    function request(method, path, body, callback) {
+        if (!api || !api.http) {
+            errorText = "Нет доступа к локальному API (разрешение network)"
+            return
+        }
+        var opts = { method: method, timeout: 2500 }
+        if (body !== undefined) {
+            opts.headers = { "Content-Type": "application/json" }
+            opts.body = JSON.stringify(body)
+        }
+        api.http("http://127.0.0.1:17861" + path, opts, function(status, text) {
+            if (status !== 200) {
+                errorText = status === 0 ? "Не удалось связаться с движком Glide Music" : "Ошибка плеера: HTTP " + status
+                return
+            }
+            errorText = ""
+            if (callback) {
+                try { callback(JSON.parse(text)) }
+                catch (e) { errorText = "Некорректный ответ музыкального движка" }
+            }
+        })
     }
-    function cycle() {
-        var vs = Mpris.players.values
-        if (vs.length < 2) return
-        var cur = 0
-        for (var i = 0; i < vs.length; i++) if (vs[i] === player) cur = i
-        chosen = vs[(cur + 1) % vs.length]
+    function refresh() {
+        request("GET", "/state", undefined, function(data) {
+            state = data
+            busy = false
+        })
     }
-    function fmt(s) {
-        s = Math.max(0, Math.floor(s))
+    function command(action, extra) {
+        var payload = extra || ({})
+        payload.action = action
+        request("POST", "/command", payload, function() { refresh() })
+    }
+    function fmt(ms) {
+        var s = Math.floor(Math.max(0, Number(ms || 0)) / 1000)
         return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2)
     }
-
-    Timer {   // position в Mpris сам не обновляется
-        running: !!m.player && m.player.isPlaying && !!m.api && m.api.shown   // только пока панель открыта
-        interval: 500
-        repeat: true
-        onTriggered: m.player.positionChanged()
-    }
-
-    EmptyState {
-        visible: !m.player
-        Layout.fillWidth: true
-        glyph: 0xF075A
-        text: Tr.t("Сейчас ничего не играет")
-        hint: Tr.t("Запусти музыку в плеере или браузере — она появится здесь")
-    }
-
-    RowLayout {
-        visible: !!m.player
-        Layout.fillWidth: true
-        spacing: 12
-        Rectangle {
-            Layout.preferredWidth: 64
-            Layout.preferredHeight: 64
-            radius: Theme.r(8)
-            color: Theme.surface
-            clip: true
-            Image {   // обложка проявляется после загрузки
-                anchors.fill: parent
-                source: m.player ? m.player.trackArtUrl : ""
-                sourceSize.width: 128; sourceSize.height: 128   // не декодировать обложку в полном размере
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                opacity: status === Image.Ready ? 1 : 0
-                scale: status === Image.Ready ? 1 : 1.08
-                Behavior on opacity { NumberAnimation { duration: Prefs.ms(300) } }
-                Behavior on scale { NumberAnimation { duration: Prefs.ms(400); easing.type: Easing.OutCubic } }
-            }
+    function scan() {
+        if (!folder.trim()) {
+            errorText = "Укажи папку с музыкой"
+            return
         }
+        api.setSetting("library", folder.trim())
+        busy = true
+        command("scan", { path: folder.trim() })
+    }
+
+    Component.onCompleted: refresh()
+    Timer {
+        interval: 700
+        repeat: true
+        running: !!root.api && !!root.api.shown
+        onTriggered: root.refresh()
+    }
+
+    Rectangle {
+        Layout.fillWidth: true
+        radius: Theme.r(12)
+        color: Theme.surface
+        implicitHeight: header.implicitHeight + 24
         ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Text {
+            id: header
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+            RowLayout {
                 Layout.fillWidth: true
-                text: m.player ? (m.player.trackTitle || "—") : ""
-                color: Theme.text; font.pixelSize: Theme.fs(14); font.bold: true
-                elide: Text.ElideRight
+                Text { text: "GLIDE MUSIC"; color: Theme.text; font.pixelSize: Theme.fs(16); font.bold: true }
+                Item { Layout.fillWidth: true }
+                Text { text: root.library.length + " треков"; color: Theme.textMuted; font.pixelSize: Theme.fs(11) }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                TextInput {
+                    id: folderInput
+                    Layout.fillWidth: true
+                    text: root.folder
+                    onTextChanged: root.folder = text
+                    color: Theme.text
+                    font.pixelSize: Theme.fs(12)
+                    selectByMouse: true
+                    clip: true
+                    Text {
+                        anchors.fill: parent
+                        text: "Путь к папке с музыкой"
+                        color: Theme.textMuted
+                        font: parent.font
+                        visible: !parent.text && !parent.activeFocus
+                    }
+                }
+                Rectangle {
+                    implicitWidth: 76; implicitHeight: 32; radius: Theme.r(8)
+                    color: scanMouse.pressed ? Theme.accentPressed : Theme.accent
+                    Text { anchors.centerIn: parent; text: root.busy ? "..." : "Сканировать"; color: Theme.accentText; font.pixelSize: Theme.fs(11) }
+                    MouseArea { id: scanMouse; anchors.fill: parent; enabled: !root.busy; onClicked: root.scan() }
+                }
             }
             Text {
                 Layout.fillWidth: true
-                text: m.player ? m.player.trackArtist : ""
-                color: Theme.textSecondary
-                elide: Text.ElideRight
-            }
-            Text {
-                text: m.player ? m.player.identity : ""
-                color: idMa.pressed ? Theme.text : idMa.containsMouse ? Theme.textVariant : Theme.textMuted; font.pixelSize: Theme.fs(11)
-                Behavior on color { ColorAnimation { duration: Prefs.ms(120) } }
-                MouseArea { id: idMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: m.cycle() }
+                text: root.errorText || "Локальная библиотека Glide Music · отдельный движок воспроизведения"
+                color: root.errorText ? Theme.error : Theme.textMuted
+                font.pixelSize: Theme.fs(10)
+                wrapMode: Text.Wrap
             }
         }
     }
 
     Rectangle {
-        visible: !!m.player && m.player.lengthSupported
         Layout.fillWidth: true
-        implicitHeight: 8
-        radius: Theme.r(4)
-        color: seekMa.containsMouse ? Theme.surfaceHigher : Theme.surfaceHigh   // перемотка: под курсором ярче
-        Behavior on color { ColorAnimation { duration: Prefs.ms(120) } }
-        Rectangle {
-            height: parent.height
-            radius: Theme.r(4)
-            color: m.accent
-            width: m.player && m.player.length > 0
-                   ? parent.width * Math.min(1, m.player.position / m.player.length) : 0
-            Behavior on width { NumberAnimation { duration: Prefs.ms(500); easing.type: Easing.Linear } }
-        }
-        MouseArea {
-            id: seekMa
+        radius: Theme.r(12)
+        color: Theme.surface
+        implicitHeight: 116
+        RowLayout {
             anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            enabled: !!m.player && m.player.canSeek
-            onClicked: (e) => { m.player.position = (e.x / width) * m.player.length }
+            anchors.margins: 12
+            spacing: 12
+            Rectangle {
+                Layout.preferredWidth: 88; Layout.preferredHeight: 88
+                radius: Theme.r(8); color: Theme.surfaceHigh; clip: true
+                Image {
+                    anchors.fill: parent
+                    source: root.state.artwork_url ? root.state.artwork_url : "http://127.0.0.1:17861/cover"
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: false
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: !root.state.artwork_url && !root.track.title
+                    text: "♫"; color: Theme.textMuted; font.pixelSize: 32
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Text {
+                    Layout.fillWidth: true
+                    text: root.track.title || "Ничего не воспроизводится"
+                    color: Theme.text; font.pixelSize: Theme.fs(14); font.bold: true
+                    elide: Text.ElideRight
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: root.track.artist || "Выбери трек из библиотеки"
+                    color: Theme.textSecondary; font.pixelSize: Theme.fs(12)
+                    elide: Text.ElideRight
+                }
+                Item { Layout.fillHeight: true }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text { text: root.fmt(root.position); color: Theme.textMuted; font.pixelSize: Theme.fs(10) }
+                    Item { Layout.fillWidth: true }
+                    Text { text: root.fmt(root.duration); color: Theme.textMuted; font.pixelSize: Theme.fs(10) }
+                }
+                Rectangle {
+                    Layout.fillWidth: true; height: 5; radius: 3; color: Theme.surfaceHigh
+                    Rectangle {
+                        width: root.duration > 0 ? parent.width * Math.min(1, root.position / root.duration) : 0
+                        height: parent.height; radius: 3; color: root.accent
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: if (root.duration > 0) root.command("seek", { position: Math.round(mouse.x / width * root.duration) })
+                    }
+                }
+            }
         }
-    }
-    Text {
-        visible: !!m.player && m.player.lengthSupported
-        text: m.player ? fmt(m.player.position) + " / " + fmt(m.player.length) : ""
-        color: Theme.textMuted; font.pixelSize: Theme.fs(11)
-    }
-
-    component Btn: Rectangle {
-        id: b
-        property string glyph
-        property bool active: true
-        signal clicked()
-        Layout.fillWidth: true
-        implicitHeight: 38
-        radius: Theme.r(8)
-        opacity: active ? 1 : Theme.disabledOpacity
-        color: !active ? Theme.surfaceHigh : bma.pressed ? Theme.surfacePressed : bma.containsMouse ? Theme.surfaceHigher : Theme.surfaceHigh
-        scale: bma.pressed && active ? 0.92 : 1
-        Behavior on color { ColorAnimation { duration: Prefs.ms(120) } }
-        Behavior on scale { NumberAnimation { duration: Prefs.ms(140); easing.type: Easing.OutBack } }
-        Behavior on opacity { NumberAnimation { duration: Prefs.ms(150) } }
-        Text { anchors.centerIn: parent; text: b.glyph; color: Theme.text; font.pixelSize: Theme.fs(16) }
-        MouseArea { id: bma; anchors.fill: parent; hoverEnabled: true; cursorShape: b.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (b.active) b.clicked() }
     }
 
     RowLayout {
-        visible: !!m.player
         Layout.fillWidth: true
         spacing: 8
-        Btn { glyph: "⏮"; active: !!m.player && m.player.canGoPrevious; onClicked: m.player.previous() }
-        Btn { glyph: m.player && m.player.isPlaying ? "⏸" : "▶"; active: !!m.player && m.player.canTogglePlaying; onClicked: m.player.togglePlaying() }
-        Btn { glyph: "⏭"; active: !!m.player && m.player.canGoNext; onClicked: m.player.next() }
+        Repeater {
+            model: [
+                { label: "⏮", action: "previous" },
+                { label: root.playing ? "Ⅱ" : "▶", action: "toggle" },
+                { label: "⏭", action: "next" },
+                { label: root.state.shuffle ? "🔀" : "⇄", action: "shuffle" },
+                { label: root.state.loop === "one" ? "↻¹" : root.state.loop === "all" ? "↻" : "↪", action: "loop" }
+            ]
+            delegate: Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 38
+                radius: Theme.r(8)
+                color: buttonMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
+                Text { anchors.centerIn: parent; text: modelData.label; color: Theme.text; font.pixelSize: Theme.fs(16) }
+                MouseArea {
+                    id: buttonMouse
+                    anchors.fill: parent
+                    onClicked: {
+                        if (modelData.action === "shuffle") root.command("shuffle", { value: !root.state.shuffle })
+                        else if (modelData.action === "loop") root.command("loop", { value: root.state.loop === "" ? "all" : root.state.loop === "all" ? "one" : "" })
+                        else root.command(modelData.action)
+                    }
+                }
+            }
+        }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Text { text: "Громкость"; color: Theme.textSecondary; font.pixelSize: Theme.fs(11) }
+        Slider {
+            id: volumeSlider
+            Layout.fillWidth: true
+            from: 0; to: 1
+            value: Number(root.state.volume === undefined ? 0.8 : root.state.volume)
+            onPressedChanged: if (!pressed) root.command("volume", { value: value })
+        }
+        Text { text: Math.round(volumeSlider.value * 100) + "%"; color: Theme.textMuted; font.pixelSize: Theme.fs(10) }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Text { text: "Моя библиотека"; color: Theme.text; font.pixelSize: Theme.fs(13); font.bold: true }
+        Item { Layout.fillWidth: true }
+        Text {
+            text: root.state.queue && root.state.queue.length ? "В очереди: " + root.state.queue.length : ""
+            color: Theme.textMuted; font.pixelSize: Theme.fs(10)
+        }
+    }
+
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumHeight: 150
+        radius: Theme.r(10)
+        color: Theme.surface
+        clip: true
+        ListView {
+            anchors.fill: parent
+            anchors.margins: 4
+            model: root.library
+            spacing: 2
+            delegate: Rectangle {
+                width: ListView.view.width
+                height: 48
+                radius: Theme.r(7)
+                color: modelData.path === root.state.current ? Theme.surfaceHigh : rowMouse.containsMouse ? Theme.surfaceHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10; anchors.rightMargin: 8
+                    spacing: 8
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text { Layout.fillWidth: true; text: modelData.title || "Без названия"; color: Theme.text; font.pixelSize: Theme.fs(12); elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; text: modelData.artist || "Неизвестный исполнитель"; color: Theme.textMuted; font.pixelSize: Theme.fs(10); elide: Text.ElideRight }
+                    }
+                    Text {
+                        text: modelData.path === root.state.current && root.playing ? "♫" : "⋯"
+                        color: root.accent; font.pixelSize: Theme.fs(16)
+                    }
+                    Rectangle {
+                        implicitWidth: 28; implicitHeight: 28; radius: 6; color: queueMouse.pressed ? Theme.surfacePressed : "transparent"
+                        Text { anchors.centerIn: parent; text: "+"; color: Theme.textSecondary; font.pixelSize: 18 }
+                        MouseArea { id: queueMouse; anchors.fill: parent; onClicked: root.command("queue", { path: modelData.path }) }
+                    }
+                }
+                MouseArea {
+                    id: rowMouse
+                    anchors.fill: parent
+                    z: -1
+                    hoverEnabled: true
+                    onDoubleClicked: root.command("track", { index: index })
+                }
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: root.library.length === 0
+                text: "Библиотека пуста\nУкажи папку выше и нажми «Сканировать»"
+                color: Theme.textMuted; font.pixelSize: Theme.fs(12); horizontalAlignment: Text.AlignHCenter
+            }
+        }
+    }
+
+    Text {
+        Layout.fillWidth: true
+        text: "Discord Rich Presence: " + (root.api && root.api.settings.discord ? "включён" : "настройка в параметрах плагина")
+        color: Theme.textMuted; font.pixelSize: Theme.fs(10)
     }
 }
