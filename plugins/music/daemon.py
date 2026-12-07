@@ -17,9 +17,10 @@ COVER = DATA / "cover"
 SETTINGS = DATA / "state.json"
 CLIENT_ID = "1539734149970002093"
 
-class Engine:
+class Engine(QObject):
     def __init__(self):
         self.app = QCoreApplication([])
+        super().__init__()
         self.player = QMediaPlayer()
         self.audio = QAudioOutput()
         self.player.setAudioOutput(self.audio)
