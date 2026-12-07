@@ -141,7 +141,9 @@ ColumnLayout {
                 radius: Theme.r(8); color: Theme.surfaceHigh; clip: true
                 Image {
                     anchors.fill: parent
-                    source: root.state.artwork_url ? root.state.artwork_url : "http://127.0.0.1:17861/cover"
+                    // Query changes with the selected track, forcing Qt to reload the local cover.
+                    source: root.state.artwork_url ? root.state.artwork_url :
+                        (root.state.current ? "http://127.0.0.1:17861/cover?track=" + encodeURIComponent(root.state.current) : "")
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: false
@@ -225,9 +227,35 @@ ColumnLayout {
         Slider {
             id: volumeSlider
             Layout.fillWidth: true
-            from: 0; to: 1
+            implicitHeight: 24
+            from: 0
+            to: 1
             value: Number(root.state.volume === undefined ? 0.8 : root.state.volume)
             onPressedChanged: if (!pressed) root.command("volume", { value: value })
+            background: Rectangle {
+                x: volumeSlider.leftPadding
+                y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
+                width: volumeSlider.availableWidth
+                height: 4
+                radius: 2
+                color: Theme.surfaceHigh
+                Rectangle {
+                    width: volumeSlider.visualPosition * parent.width
+                    height: parent.height
+                    radius: 2
+                    color: root.accent
+                }
+            }
+            handle: Rectangle {
+                x: volumeSlider.leftPadding + volumeSlider.visualPosition * (volumeSlider.availableWidth - width)
+                y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
+                width: 12
+                height: 12
+                radius: 6
+                color: volumeSlider.pressed ? Theme.accentPressed : root.accent
+                border.width: 2
+                border.color: Theme.surface
+            }
         }
         Text { text: Math.round(volumeSlider.value * 100) + "%"; color: Theme.textMuted; font.pixelSize: Theme.fs(10) }
     }
