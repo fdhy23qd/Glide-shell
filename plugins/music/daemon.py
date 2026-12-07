@@ -80,7 +80,7 @@ class Engine(QObject):
     def save(self):
         try:
             SETTINGS.write_text(json.dumps({"library":self.library,"shuffle":self.shuffle,"loop":self.loop,
-                "volume":self.volume,"current":self.path,"position":self.player.position()},ensure_ascii=False))
+                "volume":self.volume,"current":self.path,"position":self._pending_position or self.player.position()},ensure_ascii=False))
         except OSError: pass
 
     @property
