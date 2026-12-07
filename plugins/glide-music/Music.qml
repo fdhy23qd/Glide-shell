@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import qs
 
 // Самостоятельный интерфейс Glide Music. Не использует Quickshell MPRIS players.
@@ -66,7 +67,7 @@ ColumnLayout {
         command("scan", { path: folder.trim() })
     }
 
-    Component.onCompleted: refresh()
+    Component.onCompleted: { refresh(); command("discord", { value: !!(api && api.settings && api.settings.discord) }) }
     Timer {
         interval: 700
         repeat: true
