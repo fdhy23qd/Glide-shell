@@ -4,7 +4,7 @@ import json, os, random, threading, time, urllib.parse
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from PyQt6.QtCore import QCoreApplication, QTimer, QUrl
+from PyQt6.QtCore import QCoreApplication, QTimer, QUrl, QObject, pyqtSignal, pyqtSlot
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 
 from track_tags import AUDIO_EXTS, read_track_info, read_embedded_cover
@@ -24,6 +24,7 @@ class Engine:
         self.audio = QAudioOutput()
         self.player.setAudioOutput(self.audio)
         self.library, self.queue, self.history = [], [], []
+        self._tag_cache = {}
         self.current = -1
         self.shuffle, self.loop = False, ""
         self.volume = 0.8
@@ -74,6 +75,7 @@ class Engine:
                 p=str(Path(root)/name)
                 if Path(name).suffix.lower() in AUDIO_EXTS: found.append(p)
         self.library=list(dict.fromkeys(found)); self.current=-1; self.queue=[]; self.history=[]
+        self._tag_cache = {}
         self.save()
         return len(self.library)
     def add_files(self, paths):
@@ -154,8 +156,12 @@ class Engine:
             self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState)
     def state(self):
         i=self.info
-        return {"ok":True,"library":[{"path":p,"title":(read_track_info(p).get("title") or Path(p).stem),
-            "artist":read_track_info(p).get("artist","")} for p in self.library],
+        items=[]
+        for p in self.library:
+            if p not in self._tag_cache: self._tag_cache[p] = read_track_info(p)
+            tag=self._tag_cache[p]
+            items.append({"path":p,"title":tag.get("title") or Path(p).stem,"artist":tag.get("artist","")})
+        return {"ok":True,"library":items,
             "current":self.path,"track":i,"position":self.player.position(),"duration":self.player.duration(),
             "playing":self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState,
             "shuffle":self.shuffle,"loop":self.loop,"volume":self.audio.volume(),"queue":self.queue}
@@ -188,6 +194,16 @@ class Engine:
         return {"ok":True}
 
 engine=None
+dispatcher=None
+class Dispatcher(QObject):
+    commandReceived = pyqtSignal(object)
+    def __init__(self):
+        super().__init__()
+        self.commandReceived.connect(self.run)
+    @pyqtSlot(object)
+    def run(self,d):
+        engine.command(d)
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def _send(self, code, payload, ctype="application/json"):
@@ -205,17 +221,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try: d=json.loads(self.rfile.read(int(self.headers.get("Content-Length",0))) or b"{}")
         except Exception: self._send(400,{"ok":False}); return
-        result={}
-        def run(): result.update(engine.command(d))
-        # Qt multimedia objects must only be touched on their owning thread.
-        from PyQt6.QtCore import QMetaObject, Qt, Q_ARG
-        QMetaObject.invokeMethod(dispatcher,"run",Qt.ConnectionType.BlockingQueuedConnection,Q_ARG("QVariant",d))
-        self._send(200,result or {"ok":True})
-
-from PyQt6.QtCore import QObject, pyqtSlot
-class Dispatcher(QObject):
-    @pyqtSlot("QVariant")
-    def run(self,d): engine.command(d)
+        if self.path != "/command": self._send(404,{"ok":False}); return
+        dispatcher.commandReceived.emit(d)
+        self._send(200,{"ok":True})
 
 def main():
     global engine, dispatcher
