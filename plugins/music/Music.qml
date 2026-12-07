@@ -16,6 +16,7 @@ ColumnLayout {
     property bool shuffle: false
     property string loopMode: ""
     property real volume: 0.8
+    property int queueCount: 0
     spacing: 10
 
     function call(action, data) {
