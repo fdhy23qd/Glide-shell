@@ -1,151 +1,113 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Services.Mpris
+import QtQuick.Controls
 import qs
 
-// Плеер на встроенном в Quickshell MPRIS. Клик по названию плеера переключает между несколькими.
 ColumnLayout {
-    id: m
+    id: root
     property var api
-    readonly property color accent: api && api.accent ? api.accent : Theme.accent   // акцент из настроек панели
-    readonly property color accentText: api && api.accentText ? api.accentText : Theme.accentText   // текст на акценте
-    property var chosen: null
-    readonly property var player: pick()
+    property var tracks: []
+    property var currentTrack: ({})
+    property string currentPath: ""
+    property string query: ""
+    property int position: 0
+    property int duration: 0
+    property bool playing: false
+    property bool shuffle: false
+    property string loopMode: ""
+    property real volume: 0.8
     spacing: 10
 
-    function pick() {
-        var vs = Mpris.players.values
-        if (chosen) for (var j = 0; j < vs.length; j++) if (vs[j] === chosen) return chosen
-        for (var i = 0; i < vs.length; i++) if (vs[i].isPlaying) return vs[i]
-        return vs.length ? vs[0] : null
+    function call(action, data) {
+        api.http("http://127.0.0.1:17861/command", {method:"POST",headers:{"Content-Type":"application/json"},body:Object.assign({action:action},data||{}),timeout:5000}, function(status, text) {
+            if (status !== 200) { api.warn("Glide Music backend недоступен. Проверь зависимости."); return }
+            refresh()
+        })
     }
-    function cycle() {
-        var vs = Mpris.players.values
-        if (vs.length < 2) return
-        var cur = 0
-        for (var i = 0; i < vs.length; i++) if (vs[i] === player) cur = i
-        chosen = vs[(cur + 1) % vs.length]
+    function refresh() {
+        api.http("http://127.0.0.1:17861/state", {timeout:3000}, function(status,text) {
+            if(status!==200)return
+            try {
+                var s=JSON.parse(text)
+                tracks=s.library||[]; currentPath=s.current||""; currentTrack=s.track||{}
+                position=s.position||0; duration=s.duration||0; playing=!!s.playing
+                shuffle=!!s.shuffle; loopMode=s.loop||""; volume=s.volume===undefined?0.8:s.volume
+            } catch(e) { api.warn("Glide Music: "+e) }
+        })
     }
-    function fmt(s) {
-        s = Math.max(0, Math.floor(s))
-        return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2)
+    function fmt(ms) { var s=Math.floor(Math.max(0,ms)/1000); return Math.floor(s/60)+":"+("0"+s%60).slice(-2) }
+    readonly property var filtered: {
+        var q=query.toLowerCase()
+        return q?tracks.filter(t=>(t.title+" "+t.artist+" "+t.path).toLowerCase().indexOf(q)>=0):tracks
     }
-
-    Timer {   // position в Mpris сам не обновляется
-        running: !!m.player && m.player.isPlaying && !!m.api && m.api.shown   // только пока панель открыта
-        interval: 500
-        repeat: true
-        onTriggered: m.player.positionChanged()
+    Component.onCompleted: {
+        refresh()
+        if(api.settings.library) call("scan",{path:api.settings.library})
+        if(!api.settings.discord) call("discord",{value:false})
     }
-
-    EmptyState {
-        visible: !m.player
-        Layout.fillWidth: true
-        glyph: 0xF075A
-        text: Tr.t("Сейчас ничего не играет")
-        hint: Tr.t("Запусти музыку в плеере или браузере — она появится здесь")
-    }
+    Timer { interval:1500; repeat:true; running:true; onTriggered:root.refresh() }
 
     RowLayout {
-        visible: !!m.player
-        Layout.fillWidth: true
-        spacing: 12
-        Rectangle {
-            Layout.preferredWidth: 64
-            Layout.preferredHeight: 64
-            radius: Theme.r(8)
-            color: Theme.surface
-            clip: true
-            Image {   // обложка проявляется после загрузки
-                anchors.fill: parent
-                source: m.player ? m.player.trackArtUrl : ""
-                sourceSize.width: 128; sourceSize.height: 128   // не декодировать обложку в полном размере
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                opacity: status === Image.Ready ? 1 : 0
-                scale: status === Image.Ready ? 1 : 1.08
-                Behavior on opacity { NumberAnimation { duration: Prefs.ms(300) } }
-                Behavior on scale { NumberAnimation { duration: Prefs.ms(400); easing.type: Easing.OutCubic } }
-            }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Text {
-                Layout.fillWidth: true
-                text: m.player ? (m.player.trackTitle || "—") : ""
-                color: Theme.text; font.pixelSize: Theme.fs(14); font.bold: true
-                elide: Text.ElideRight
-            }
-            Text {
-                Layout.fillWidth: true
-                text: m.player ? m.player.trackArtist : ""
-                color: Theme.textSecondary
-                elide: Text.ElideRight
-            }
-            Text {
-                text: m.player ? m.player.identity : ""
-                color: idMa.pressed ? Theme.text : idMa.containsMouse ? Theme.textVariant : Theme.textMuted; font.pixelSize: Theme.fs(11)
-                Behavior on color { ColorAnimation { duration: Prefs.ms(120) } }
-                MouseArea { id: idMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: m.cycle() }
-            }
-        }
+        Layout.fillWidth:true
+        Text { text:"Glide Music"; color:Theme.text; font.pixelSize:Theme.fs(20); font.bold:true }
+        Item { Layout.fillWidth:true }
+        ToolButton { text:"↻"; onClicked:root.refresh() }
+        ToolButton { text:"＋"; onClicked:api.pickFile({title:"Добавить аудиофайлы",filters:[{name:"Аудио",patterns:["*.mp3","*.flac","*.m4a","*.ogg","*.opus","*.wav","*.aac"]}]},function(paths){if(paths)root.call("add",{paths:paths})}) }
+        ToolButton { text:"▣"; onClicked:api.pickFile({title:"Выбрать папку с музыкой"},function(paths){if(paths&&paths.length)root.call("scan",{path:paths[0]})}) }
     }
-
+    TextField { Layout.fillWidth:true; placeholderText:"Поиск по библиотеке"; text:root.query; onTextChanged:root.query=text }
     Rectangle {
-        visible: !!m.player && m.player.lengthSupported
-        Layout.fillWidth: true
-        implicitHeight: 8
-        radius: Theme.r(4)
-        color: seekMa.containsMouse ? Theme.surfaceHigher : Theme.surfaceHigh   // перемотка: под курсором ярче
-        Behavior on color { ColorAnimation { duration: Prefs.ms(120) } }
-        Rectangle {
-            height: parent.height
-            radius: Theme.r(4)
-            color: m.accent
-            width: m.player && m.player.length > 0
-                   ? parent.width * Math.min(1, m.player.position / m.player.length) : 0
-            Behavior on width { NumberAnimation { duration: Prefs.ms(500); easing.type: Easing.Linear } }
-        }
-        MouseArea {
-            id: seekMa
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            enabled: !!m.player && m.player.canSeek
-            onClicked: (e) => { m.player.position = (e.x / width) * m.player.length }
+        Layout.fillWidth:true; implicitHeight:112; radius:Theme.r(12); color:Theme.surface
+        RowLayout {
+            anchors.fill:parent; anchors.margins:12; spacing:12
+            Rectangle {
+                Layout.preferredWidth:84; Layout.preferredHeight:84; radius:Theme.r(8); color:Theme.surfaceHigher; clip:true
+                Image { anchors.fill:parent; source:"http://127.0.0.1:17861/cover"; fillMode:Image.PreserveAspectCrop; asynchronous:true }
+                Text { anchors.centerIn:parent; text:"♫"; color:Theme.textMuted; font.pixelSize:30; visible:!root.currentPath }
+            }
+            ColumnLayout {
+                Layout.fillWidth:true; spacing:3
+                Text { Layout.fillWidth:true; text:root.currentTrack.title||"Ничего не играет"; color:Theme.text; font.bold:true; elide:Text.ElideRight }
+                Text { Layout.fillWidth:true; text:root.currentTrack.artist||"Выберите трек из библиотеки"; color:Theme.textSecondary; elide:Text.ElideRight }
+                Slider { Layout.fillWidth:true; from:0; to:Math.max(1,root.duration); value:root.position; onMoved:root.call("seek",{position:value}) }
+                Text { text:root.fmt(root.position)+" / "+root.fmt(root.duration); color:Theme.textMuted; font.pixelSize:Theme.fs(10) }
+            }
         }
     }
-    Text {
-        visible: !!m.player && m.player.lengthSupported
-        text: m.player ? fmt(m.player.position) + " / " + fmt(m.player.length) : ""
-        color: Theme.textMuted; font.pixelSize: Theme.fs(11)
-    }
-
-    component Btn: Rectangle {
-        id: b
-        property string glyph
-        property bool active: true
-        signal clicked()
-        Layout.fillWidth: true
-        implicitHeight: 38
-        radius: Theme.r(8)
-        opacity: active ? 1 : Theme.disabledOpacity
-        color: !active ? Theme.surfaceHigh : bma.pressed ? Theme.surfacePressed : bma.containsMouse ? Theme.surfaceHigher : Theme.surfaceHigh
-        scale: bma.pressed && active ? 0.92 : 1
-        Behavior on color { ColorAnimation { duration: Prefs.ms(120) } }
-        Behavior on scale { NumberAnimation { duration: Prefs.ms(140); easing.type: Easing.OutBack } }
-        Behavior on opacity { NumberAnimation { duration: Prefs.ms(150) } }
-        Text { anchors.centerIn: parent; text: b.glyph; color: Theme.text; font.pixelSize: Theme.fs(16) }
-        MouseArea { id: bma; anchors.fill: parent; hoverEnabled: true; cursorShape: b.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (b.active) b.clicked() }
-    }
-
     RowLayout {
-        visible: !!m.player
-        Layout.fillWidth: true
-        spacing: 8
-        Btn { glyph: "⏮"; active: !!m.player && m.player.canGoPrevious; onClicked: m.player.previous() }
-        Btn { glyph: m.player && m.player.isPlaying ? "⏸" : "▶"; active: !!m.player && m.player.canTogglePlaying; onClicked: m.player.togglePlaying() }
-        Btn { glyph: "⏭"; active: !!m.player && m.player.canGoNext; onClicked: m.player.next() }
+        Layout.fillWidth:true
+        Item { Layout.fillWidth:true }
+        ToolButton { text:root.shuffle?"🔀":"⇄"; highlighted:root.shuffle; onClicked:root.call("shuffle",{value:!root.shuffle}) }
+        ToolButton { text:"⏮"; onClicked:root.call("previous") }
+        Button { text:root.playing?"Ⅱ":"▶"; onClicked:root.call("toggle") }
+        ToolButton { text:"⏭"; onClicked:root.call("next") }
+        ToolButton { text:root.loopMode==="one"?"↻¹":root.loopMode==="all"?"↻":"↪"; highlighted:root.loopMode!==""; onClicked:root.call("loop",{value:root.loopMode===""?"all":root.loopMode==="all"?"one":""}) }
+        Item { Layout.fillWidth:true }
+    }
+    RowLayout {
+        Layout.fillWidth:true
+        Text { text:"Громкость"; color:Theme.textSecondary; font.pixelSize:Theme.fs(11) }
+        Slider { Layout.fillWidth:true; from:0; to:1; value:root.volume; onMoved:root.call("volume",{value:value}) }
+        Text { text:Math.round(root.volume*100)+"%"; color:Theme.textMuted; font.pixelSize:Theme.fs(10) }
+    }
+    Text { text:"БИБЛИОТЕКА · "+root.filtered.length; color:Theme.textMuted; font.pixelSize:Theme.fs(11); font.bold:true }
+    ListView {
+        Layout.fillWidth:true; Layout.fillHeight:true; clip:true; model:root.filtered; spacing:3
+        delegate: Rectangle {
+            required property var modelData
+            width:ListView.view.width; height:50; radius:Theme.r(8)
+            color:modelData.path===root.currentPath?Theme.surfaceHigher:ma.containsMouse?Theme.surface:"transparent"
+            RowLayout {
+                anchors.fill:parent; anchors.leftMargin:10; anchors.rightMargin:8
+                Text { text:modelData.path===root.currentPath&&root.playing?"♫":"♪"; color:Theme.accent; font.pixelSize:18 }
+                ColumnLayout {
+                    Layout.fillWidth:true; spacing:1
+                    Text { Layout.fillWidth:true; text:modelData.title||"Без названия"; color:Theme.text; elide:Text.ElideRight; font.pixelSize:Theme.fs(13) }
+                    Text { Layout.fillWidth:true; text:modelData.artist||"Неизвестный исполнитель"; color:Theme.textMuted; elide:Text.ElideRight; font.pixelSize:Theme.fs(11) }
+                }
+                ToolButton { text:"＋"; onClicked:root.call("queue",{path:modelData.path}) }
+            }
+            MouseArea { id:ma; anchors.fill:parent; hoverEnabled:true; onDoubleClicked:root.call("track",{index:root.tracks.findIndex(t=>t.path===modelData.path)}) }
+        }
     }
 }
