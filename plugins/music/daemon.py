@@ -34,6 +34,8 @@ class Engine(QObject):
         self.current = -1
         self.shuffle, self.loop = False, ""
         self.volume = 0.8
+        self._resume_position = 0
+        self._pending_position = 0
         self.search = ""
         self.session = create_media_session(lambda: self.audio.volume())
         cmd = self.session.commands
@@ -49,6 +51,12 @@ class Engine(QObject):
         self.player.mediaStatusChanged.connect(self.media_status_changed)
         self.load_state()
         self.audio.setVolume(self.volume)
+        if self.current >= 0:
+            self.load(self.current, autoplay=False, pos=self._resume_position)
+        self.save_timer = QTimer()
+        self.save_timer.setInterval(5000)
+        self.save_timer.timeout.connect(self.save)
+        self.save_timer.start()
         self.timer = QTimer()
         self.timer.setInterval(15000)
         self.timer.timeout.connect(self.update_rpc)
@@ -64,6 +72,7 @@ class Engine(QObject):
             d=json.loads(SETTINGS.read_text())
             self.library=d.get("library",[]); self.shuffle=bool(d.get("shuffle",False))
             self.loop=d.get("loop",""); self.volume=float(d.get("volume",0.8))
+            self._resume_position=int(d.get("position",0) or 0)
             last=d.get("current")
             if last in self.library: self.current=self.library.index(last)
         except Exception: pass
@@ -71,7 +80,7 @@ class Engine(QObject):
     def save(self):
         try:
             SETTINGS.write_text(json.dumps({"library":self.library,"shuffle":self.shuffle,"loop":self.loop,
-                "volume":self.volume,"current":self.path},ensure_ascii=False))
+                "volume":self.volume,"current":self.path,"position":self.player.position()},ensure_ascii=False))
         except OSError: pass
 
     @property
@@ -114,8 +123,10 @@ class Engine(QObject):
     def load(self, index, autoplay=True, pos=0):
         if not 0 <= index < len(self.library): return
         self.current=index; p=self.path
+        self._pending_position=int(pos or 0)
         self.player.setSource(QUrl.fromLocalFile(p))
-        if pos: self.player.setPosition(int(pos))
+        if self._pending_position and self.player.duration()>0:
+            self.player.setPosition(self._pending_position); self._pending_position=0
         if autoplay: self.player.play()
         self.history.append(p); self.history=self.history[-500:]
         self.session.set_track(self.info.get("title",""),self.info.get("artist",""),self.info.get("album",""),self.info.get("duration_ms",0))
@@ -169,6 +180,8 @@ class Engine(QObject):
         self.session.set_position(pos)
     def duration_changed(self,dur):
         self.session.set_length(dur)
+        if self._pending_position and dur>0:
+            self.player.setPosition(min(self._pending_position,dur)); self._pending_position=0
     def playback_changed(self,state):
         playing=state==QMediaPlayer.PlaybackState.PlayingState
         self.session.set_status("Playing" if playing else ("Paused" if state==QMediaPlayer.PlaybackState.PausedState else "Stopped"))
