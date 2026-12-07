@@ -9,6 +9,7 @@ ColumnLayout {
     property var tracks: []
     property var currentTrack: ({})
     property string currentPath: ""
+    property string artworkUrl: ""
     property string query: ""
     property int position: 0
     property int duration: 0
@@ -30,7 +31,7 @@ ColumnLayout {
             if(status!==200)return
             try {
                 var s=JSON.parse(text)
-                tracks=s.library||[]; currentPath=s.current||""; currentTrack=s.track||{}
+                tracks=s.library||[]; currentPath=s.current||""; currentTrack=s.track||{}; artworkUrl=s.artwork_url||""
                 position=s.position||0; duration=s.duration||0; playing=!!s.playing
                 shuffle=!!s.shuffle; loopMode=s.loop||""; volume=s.volume===undefined?0.8:s.volume; queueCount=(s.queue||[]).length
             } catch(e) { api.warn("Glide Music: "+e) }
@@ -63,7 +64,7 @@ ColumnLayout {
             anchors.fill:parent; anchors.margins:12; spacing:12
             Rectangle {
                 Layout.preferredWidth:84; Layout.preferredHeight:84; radius:Theme.r(8); color:Theme.surfaceHigher; clip:true
-                Image { anchors.fill:parent; source:"http://127.0.0.1:17861/cover?track="+encodeURIComponent(root.currentPath); fillMode:Image.PreserveAspectCrop; asynchronous:true }
+                Image { anchors.fill:parent; source:root.artworkUrl || ("http://127.0.0.1:17861/cover?track="+encodeURIComponent(root.currentPath)); fillMode:Image.PreserveAspectCrop; asynchronous:true }
                 Text { anchors.centerIn:parent; text:"♫"; color:Theme.textMuted; font.pixelSize:30; visible:!root.currentPath }
             }
             ColumnLayout {
