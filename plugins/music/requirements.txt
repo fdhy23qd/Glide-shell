@@ -1,0 +1,4 @@
+PyQt6>=6.6
+mutagen>=1.47
+dbus-next>=0.2.3
+pypresence>=4.3
