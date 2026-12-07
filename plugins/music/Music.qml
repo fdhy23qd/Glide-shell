@@ -92,7 +92,6 @@ ColumnLayout {
         Text { text:Math.round(root.volume*100)+"%"; color:Theme.textMuted; font.pixelSize:Theme.fs(10) }
     }
     Text { text:"БИБЛИОТЕКА · "+root.filtered.length+"     В ОЧЕРЕДИ · "+(root.queueCount||0); color:Theme.textMuted; font.pixelSize:Theme.fs(11); font.bold:true }
-    property int queueCount: 0
     ListView {
         Layout.fillWidth:true; Layout.fillHeight:true; clip:true; model:root.filtered; spacing:3
         delegate: Rectangle {
