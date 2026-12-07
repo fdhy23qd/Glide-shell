@@ -66,7 +66,10 @@ class Engine:
     @property
     def path(self): return self.library[self.current] if 0 <= self.current < len(self.library) else ""
     @property
-    def info(self): return read_track_info(self.path) if self.path else {}
+    def info(self):
+        if not self.path: return {}
+        if self.path not in self._tag_cache: self._tag_cache[self.path] = read_track_info(self.path)
+        return self._tag_cache[self.path]
     def scan(self, folder):
         found=[]
         for root, dirs, names in os.walk(folder):
