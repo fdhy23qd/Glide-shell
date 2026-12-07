@@ -10,6 +10,7 @@ from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from track_tags import AUDIO_EXTS, read_track_info, read_embedded_cover
 from media_session import create_media_session
 from discord_rpc import DiscordRPC
+from album_art import get_artwork_url
 
 DATA = Path(os.environ.get("XDG_DATA_HOME", str(Path.home()/".local/share"))) / "glide-music-shell"
 DATA.mkdir(parents=True, exist_ok=True)
@@ -20,6 +21,7 @@ CLIENT_ID = "1539734149970002093"
 class Engine(QObject):
     scanFinished = pyqtSignal(object)
     tagsReady = pyqtSignal(object)
+    artworkReady = pyqtSignal(str)
     def __init__(self):
         self.app = QCoreApplication([])
         super().__init__()
@@ -30,6 +32,8 @@ class Engine(QObject):
         self._tag_cache = {}
         self.scanFinished.connect(self._apply_scan)
         self.tagsReady.connect(self._apply_tags)
+        self.artworkReady.connect(self._apply_artwork)
+        self.cover_url = ""
         self._snapshot = {}
         self.current = -1
         self.shuffle, self.loop = False, ""
@@ -134,14 +138,21 @@ class Engine(QObject):
         self.set_cover()
         self.save()
     def set_cover(self):
+        self.cover_url = ""
         try:
             data=read_embedded_cover(self.path)
             if data:
                 COVER.write_bytes(data)
                 self.session.set_cover(COVER,"")
             else:
-                COVER.unlink(missing_ok=True); self.session.set_cover(None,"")
+                COVER.unlink(missing_ok=True)
+                info=self.info
+                title,artist=info.get("title",""),info.get("artist","")
+                threading.Thread(target=lambda: self.artworkReady.emit(get_artwork_url(title,artist) or ""),daemon=True).start()
         except Exception: pass
+    def _apply_artwork(self, url):
+        self.cover_url=url or ""
+        self.session.set_cover(None,self.cover_url)
     def play(self):
         if self.path: self.player.play()
         elif self.library: self.load(0)
@@ -204,7 +215,7 @@ class Engine(QObject):
         self._snapshot={"ok":True,"library":items,"current":self.path,"track":i,
             "position":self.player.position(),"duration":self.player.duration(),
             "playing":self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState,
-            "shuffle":self.shuffle,"loop":self.loop,"volume":self.audio.volume(),"queue":list(self.queue)}
+            "shuffle":self.shuffle,"loop":self.loop,"volume":self.audio.volume(),"queue":list(self.queue),"artwork_url":self.cover_url}
     def state(self):
         return dict(self._snapshot)
     def command(self,d):
