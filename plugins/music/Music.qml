@@ -31,7 +31,7 @@ ColumnLayout {
                 var s=JSON.parse(text)
                 tracks=s.library||[]; currentPath=s.current||""; currentTrack=s.track||{}
                 position=s.position||0; duration=s.duration||0; playing=!!s.playing
-                shuffle=!!s.shuffle; loopMode=s.loop||""; volume=s.volume===undefined?0.8:s.volume
+                shuffle=!!s.shuffle; loopMode=s.loop||""; volume=s.volume===undefined?0.8:s.volume; queueCount=(s.queue||[]).length
             } catch(e) { api.warn("Glide Music: "+e) }
         })
     }
@@ -42,7 +42,7 @@ ColumnLayout {
     }
     Component.onCompleted: {
         refresh()
-        if(api.settings.library) call("scan",{path:api.settings.library})
+        if(api.settings.library && tracks.length===0) call("scan",{path:api.settings.library})
         if(!api.settings.discord) call("discord",{value:false})
     }
     Timer { interval:1500; repeat:true; running:true; onTriggered:root.refresh() }
@@ -90,7 +90,8 @@ ColumnLayout {
         Slider { Layout.fillWidth:true; from:0; to:1; value:root.volume; onMoved:root.call("volume",{value:value}) }
         Text { text:Math.round(root.volume*100)+"%"; color:Theme.textMuted; font.pixelSize:Theme.fs(10) }
     }
-    Text { text:"БИБЛИОТЕКА · "+root.filtered.length; color:Theme.textMuted; font.pixelSize:Theme.fs(11); font.bold:true }
+    Text { text:"БИБЛИОТЕКА · "+root.filtered.length+"     В ОЧЕРЕДИ · "+(root.queueCount||0); color:Theme.textMuted; font.pixelSize:Theme.fs(11); font.bold:true }
+    property int queueCount: 0
     ListView {
         Layout.fillWidth:true; Layout.fillHeight:true; clip:true; model:root.filtered; spacing:3
         delegate: Rectangle {
