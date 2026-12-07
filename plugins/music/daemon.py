@@ -18,6 +18,8 @@ SETTINGS = DATA / "state.json"
 CLIENT_ID = "1539734149970002093"
 
 class Engine(QObject):
+    scanFinished = pyqtSignal(object)
+    tagsReady = pyqtSignal(object)
     def __init__(self):
         self.app = QCoreApplication([])
         super().__init__()
@@ -26,6 +28,9 @@ class Engine(QObject):
         self.player.setAudioOutput(self.audio)
         self.library, self.queue, self.history = [], [], []
         self._tag_cache = {}
+        self.scanFinished.connect(self._apply_scan)
+        self.tagsReady.connect(self._apply_tags)
+        self._snapshot = {}
         self.current = -1
         self.shuffle, self.loop = False, ""
         self.volume = 0.8
@@ -48,6 +53,11 @@ class Engine(QObject):
         self.timer.setInterval(15000)
         self.timer.timeout.connect(self.update_rpc)
         self.timer.start()
+        self.snapshot_timer = QTimer()
+        self.snapshot_timer.setInterval(500)
+        self.snapshot_timer.timeout.connect(self._refresh_snapshot)
+        self.snapshot_timer.start()
+        self._refresh_snapshot()
 
     def load_state(self):
         try:
@@ -72,16 +82,30 @@ class Engine(QObject):
         if self.path not in self._tag_cache: self._tag_cache[self.path] = read_track_info(self.path)
         return self._tag_cache[self.path]
     def scan(self, folder):
-        found=[]
-        for root, dirs, names in os.walk(folder):
-            dirs.sort(key=str.casefold)
-            for name in sorted(names,key=str.casefold):
-                p=str(Path(root)/name)
-                if Path(name).suffix.lower() in AUDIO_EXTS: found.append(p)
-        self.library=list(dict.fromkeys(found)); self.current=-1; self.queue=[]; self.history=[]
-        self._tag_cache = {}
+        def worker():
+            found=[]
+            for root, dirs, names in os.walk(folder):
+                dirs.sort(key=str.casefold)
+                for name in sorted(names,key=str.casefold):
+                    p=str(Path(root)/name)
+                    if Path(name).suffix.lower() in AUDIO_EXTS: found.append(p)
+            found=list(dict.fromkeys(found))
+            self.scanFinished.emit(found)
+            batch={}
+            for p in found:
+                batch[p]=read_track_info(p)
+                if len(batch)>=80:
+                    self.tagsReady.emit(batch); batch={}
+            if batch: self.tagsReady.emit(batch)
+        threading.Thread(target=worker,daemon=True).start()
+        return 0
+    def _apply_scan(self, found):
+        self.library=found; self.current=-1; self.queue=[]; self.history=[]
+        self._tag_cache={}
         self.save()
-        return len(self.library)
+    def _apply_tags(self, tags):
+        self._tag_cache.update(tags)
+
     def add_files(self, paths):
         for p in paths:
             p=str(Path(p).expanduser())
@@ -158,17 +182,18 @@ class Engine(QObject):
         i=self.info
         self.discord.update_track(i.get("title"),i.get("artist"),self.player.position(),self.player.duration(),
             self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState)
-    def state(self):
+    def _refresh_snapshot(self):
         i=self.info
         items=[]
         for p in self.library:
-            if p not in self._tag_cache: self._tag_cache[p] = read_track_info(p)
-            tag=self._tag_cache[p]
+            tag=self._tag_cache.get(p) or {"title":Path(p).stem,"artist":""}
             items.append({"path":p,"title":tag.get("title") or Path(p).stem,"artist":tag.get("artist","")})
-        return {"ok":True,"library":items,
-            "current":self.path,"track":i,"position":self.player.position(),"duration":self.player.duration(),
+        self._snapshot={"ok":True,"library":items,"current":self.path,"track":i,
+            "position":self.player.position(),"duration":self.player.duration(),
             "playing":self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState,
-            "shuffle":self.shuffle,"loop":self.loop,"volume":self.audio.volume(),"queue":self.queue}
+            "shuffle":self.shuffle,"loop":self.loop,"volume":self.audio.volume(),"queue":list(self.queue)}
+    def state(self):
+        return dict(self._snapshot)
     def command(self,d):
         a=d.get("action","")
         if a=="scan": return {"count":self.scan(d.get("path",""))}
