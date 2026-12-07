@@ -53,7 +53,7 @@ ColumnLayout {
         Item { Layout.fillWidth:true }
         ToolButton { text:"↻"; onClicked:root.refresh() }
         ToolButton { text:"＋"; onClicked:api.pickFile({title:"Добавить аудиофайлы",filters:[{name:"Аудио",patterns:["*.mp3","*.flac","*.m4a","*.ogg","*.opus","*.wav","*.aac"]}]},function(paths){if(paths)root.call("add",{paths:paths})}) }
-        ToolButton { text:"▣"; onClicked:api.pickFile({title:"Выбрать папку с музыкой"},function(paths){if(paths&&paths.length)root.call("scan",{path:paths[0]})}) }
+        ToolButton { text:"Сканировать папку"; enabled:!!api.settings.library; onClicked:root.call("scan",{path:api.settings.library}) }
     }
     TextField { Layout.fillWidth:true; placeholderText:"Поиск по библиотеке"; text:root.query; onTextChanged:root.query=text }
     Rectangle {
@@ -62,7 +62,7 @@ ColumnLayout {
             anchors.fill:parent; anchors.margins:12; spacing:12
             Rectangle {
                 Layout.preferredWidth:84; Layout.preferredHeight:84; radius:Theme.r(8); color:Theme.surfaceHigher; clip:true
-                Image { anchors.fill:parent; source:"http://127.0.0.1:17861/cover"; fillMode:Image.PreserveAspectCrop; asynchronous:true }
+                Image { anchors.fill:parent; source:"http://127.0.0.1:17861/cover?track="+encodeURIComponent(root.currentPath); fillMode:Image.PreserveAspectCrop; asynchronous:true }
                 Text { anchors.centerIn:parent; text:"♫"; color:Theme.textMuted; font.pixelSize:30; visible:!root.currentPath }
             }
             ColumnLayout {
