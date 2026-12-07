@@ -21,7 +21,7 @@ CLIENT_ID = "1539734149970002093"
 class Engine(QObject):
     scanFinished = pyqtSignal(object)
     tagsReady = pyqtSignal(object)
-    artworkReady = pyqtSignal(str)
+    artworkReady = pyqtSignal(object)
     def __init__(self):
         super().__init__()
         self.app = QCoreApplication([])
@@ -34,6 +34,7 @@ class Engine(QObject):
         self.tagsReady.connect(self._apply_tags)
         self.artworkReady.connect(self._apply_artwork)
         self.cover_url = ""
+        self._artwork_generation = 0
         self._snapshot = {}
         self.current = -1
         self.shuffle, self.loop = False, ""
@@ -138,21 +139,33 @@ class Engine(QObject):
         self.set_cover()
         self.save()
     def set_cover(self):
+        # Each track gets its own generation so a slow search for the previous
+        # track cannot replace the artwork of the currently selected one.
+        self._artwork_generation += 1
+        generation = self._artwork_generation
         self.cover_url = ""
         try:
-            data=read_embedded_cover(self.path)
+            data = read_embedded_cover(self.path)
             if data:
                 COVER.write_bytes(data)
-                self.session.set_cover(COVER,"")
+                self.session.set_cover(COVER, "")
             else:
                 COVER.unlink(missing_ok=True)
-                info=self.info
-                title,artist=info.get("title",""),info.get("artist","")
-                threading.Thread(target=lambda: self.artworkReady.emit(get_artwork_url(title,artist) or ""),daemon=True).start()
-        except Exception: pass
-    def _apply_artwork(self, url):
-        self.cover_url=url or ""
-        self.session.set_cover(None,self.cover_url)
+                info = self.info
+                title, artist = info.get("title", ""), info.get("artist", "")
+                def lookup():
+                    url = get_artwork_url(title, artist) or ""
+                    self.artworkReady.emit((generation, url))
+                threading.Thread(target=lookup, daemon=True).start()
+        except Exception:
+            pass
+
+    def _apply_artwork(self, result):
+        generation, url = result
+        if generation != self._artwork_generation:
+            return
+        self.cover_url = url or ""
+        self.session.set_cover(None, self.cover_url)
     def play(self):
         if self.path: self.player.play()
         elif self.library: self.load(0)
@@ -267,8 +280,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self): self._send(200,{})
     def do_GET(self):
         if self.path.startswith("/cover"):
-            try: self._send(200,COVER.read_bytes(),"image/jpeg")
-            except OSError: self._send(404,b"")
+            try:
+                data = COVER.read_bytes()
+                if data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+                    content_type = "image/png"
+                elif data.startswith(b"\\xff\\xd8\\xff"):
+                    content_type = "image/jpeg"
+                elif data.startswith((b"GIF87a", b"GIF89a")):
+                    content_type = "image/gif"
+                elif len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                    content_type = "image/webp"
+                else:
+                    content_type = "application/octet-stream"
+                self._send(200, data, content_type)
+            except OSError:
+                self._send(404, b"")
         elif self.path.startswith("/state"): self._send(200,engine.state())
         else: self._send(404,{"ok":False})
     def do_POST(self):
