@@ -410,7 +410,7 @@ ColumnLayout {
                         onClicked: root.selectedRecommendationIndex = index
                         onDoubleClicked: {
                             root.selectedRecommendationIndex = index
-                            root.command("recommend_action", { action: "preview", index: index })
+                            root.command("recommend_action", { recommendation_action: "preview", index: index })
                         }
                     }
                 }
@@ -436,13 +436,13 @@ ColumnLayout {
                     Layout.fillWidth: true; implicitHeight: 34; radius: Theme.r(8)
                     color: previewRecommendationMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
                     Text { anchors.centerIn: parent; text: root.state.preview_playing ? "Пауза превью" : "▶ Превью"; color: Theme.text; font.pixelSize: Theme.fs(10) }
-                    MouseArea { id: previewRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { action: "preview", index: root.selectedRecommendationIndex }) }
+                    MouseArea { id: previewRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { recommendation_action: "preview", index: root.selectedRecommendationIndex }) }
                 }
                 Rectangle {
                     Layout.fillWidth: true; implicitHeight: 34; radius: Theme.r(8)
                     color: likeRecommendationMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
                     Text { anchors.centerIn: parent; text: "♥ Нравится"; color: Theme.text; font.pixelSize: Theme.fs(10) }
-                    MouseArea { id: likeRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { action: "like", index: root.selectedRecommendationIndex }) }
+                    MouseArea { id: likeRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { recommendation_action: "like", index: root.selectedRecommendationIndex }) }
                 }
             }
             RowLayout {
@@ -451,13 +451,13 @@ ColumnLayout {
                     Layout.fillWidth: true; implicitHeight: 32; radius: Theme.r(8)
                     color: dismissRecommendationMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
                     Text { anchors.centerIn: parent; text: "Не интересно"; color: Theme.textSecondary; font.pixelSize: Theme.fs(10) }
-                    MouseArea { id: dismissRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { action: "dismiss", index: root.selectedRecommendationIndex }) }
+                    MouseArea { id: dismissRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { recommendation_action: "dismiss", index: root.selectedRecommendationIndex }) }
                 }
                 Rectangle {
                     Layout.fillWidth: true; implicitHeight: 32; radius: Theme.r(8)
                     color: dislikeArtistMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
                     Text { anchors.centerIn: parent; text: "Не рекомендовать исполнителя"; color: Theme.textSecondary; font.pixelSize: Theme.fs(10) }
-                    MouseArea { id: dislikeArtistMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { action: "dislike_artist", index: root.selectedRecommendationIndex }) }
+                    MouseArea { id: dislikeArtistMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { recommendation_action: "dislike_artist", index: root.selectedRecommendationIndex }) }
                 }
             }
         }
@@ -465,7 +465,7 @@ ColumnLayout {
 
     Text {
         Layout.fillWidth: true
-        text: "Discord Rich Presence: " (root.api && root.api.settings.discord ? "включён" : "настройка в параметрах плагина")
+        text: "Discord Rich Presence: " + (root.api && root.api.settings.discord ? "включён" : "настройка в параметрах плагина")
         color: Theme.textMuted; font.pixelSize: Theme.fs(10)
     }
 }
