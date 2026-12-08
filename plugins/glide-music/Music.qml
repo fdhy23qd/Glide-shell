@@ -11,6 +11,7 @@ ColumnLayout {
     property string folder: api && api.settings ? (api.settings.library || "") : ""
     property string errorText: ""
     property bool busy: false
+    property int selectedRecommendationIndex: -1
     spacing: 12
 
     readonly property color accent: api && api.accent ? api.accent : Theme.accent
@@ -264,6 +265,12 @@ ColumnLayout {
         Layout.fillWidth: true
         Text { text: "Моя библиотека"; color: Theme.text; font.pixelSize: Theme.fs(13); font.bold: true }
         Item { Layout.fillWidth: true }
+        Rectangle {
+            implicitWidth: 112; implicitHeight: 28; radius: Theme.r(7)
+            color: recommendationsMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
+            Text { anchors.centerIn: parent; text: "Рекомендации"; color: Theme.text; font.pixelSize: Theme.fs(10) }
+            MouseArea { id: recommendationsMouse; anchors.fill: parent; onClicked: recommendationsPopup.open() }
+        }
         Text {
             text: root.state.queue && root.state.queue.length ? "В очереди: " + root.state.queue.length : ""
             color: Theme.textMuted; font.pixelSize: Theme.fs(10)
@@ -324,9 +331,141 @@ ColumnLayout {
         }
     }
 
+
+    Popup {
+        id: recommendationsPopup
+        parent: Overlay.overlay
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(root.width - 16, 560)
+        height: Math.min(root.height - 24, 470)
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: {
+            root.selectedRecommendationIndex = -1
+            root.command("recommend", { force: false })
+        }
+        background: Rectangle {
+            radius: Theme.r(14)
+            color: Theme.surface
+            border.width: 1
+            border.color: Theme.outline
+        }
+        contentItem: ColumnLayout {
+            spacing: 9
+            RowLayout {
+                Layout.fillWidth: true
+                Text { text: "Персональные рекомендации"; color: Theme.text; font.pixelSize: Theme.fs(15); font.bold: true }
+                Item { Layout.fillWidth: true }
+                Text {
+                    text: root.state.recommendation_status || "Подбор музыки"
+                    color: Theme.textMuted; font.pixelSize: Theme.fs(10)
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: 180
+                }
+            }
+            ListView {
+                id: recommendationList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 3
+                model: root.state.recommendations || []
+                delegate: Rectangle {
+                    required property int index
+                    required property var modelData
+                    width: recommendationList.width
+                    height: 58
+                    radius: Theme.r(8)
+                    color: root.selectedRecommendationIndex === index ? Theme.surfaceHigh : "transparent"
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        spacing: 9
+                        Rectangle {
+                            Layout.preferredWidth: 44; Layout.preferredHeight: 44
+                            radius: Theme.r(6); color: Theme.surfaceHigh; clip: true
+                            Image { anchors.fill: parent; source: modelData.cover || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                            Text { anchors.centerIn: parent; text: "♫"; color: Theme.textMuted; visible: !modelData.cover }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                Layout.fillWidth: true
+                                text: (modelData.explore ? "✨ " : "") + (modelData.title || "Без названия")
+                                color: Theme.text; font.pixelSize: Theme.fs(11); font.bold: true
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: (modelData.artist || "Неизвестный исполнитель") + " · " + (modelData.reason || "")
+                                color: Theme.textMuted; font.pixelSize: Theme.fs(9)
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.selectedRecommendationIndex = index
+                        onDoubleClicked: {
+                            root.selectedRecommendationIndex = index
+                            root.command("recommend_action", { action: "preview", index: index })
+                        }
+                    }
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: recommendationList.count === 0
+                    width: parent.width - 24
+                    text: root.state.recommendation_status || "Пока нет рекомендаций"
+                    color: Theme.textMuted; font.pixelSize: Theme.fs(11)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Rectangle {
+                    Layout.fillWidth: true; implicitHeight: 34; radius: Theme.r(8)
+                    color: refreshRecommendationsMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
+                    Text { anchors.centerIn: parent; text: "Обновить"; color: Theme.text; font.pixelSize: Theme.fs(10) }
+                    MouseArea { id: refreshRecommendationsMouse; anchors.fill: parent; onClicked: root.command("recommend", { force: true }) }
+                }
+                Rectangle {
+                    Layout.fillWidth: true; implicitHeight: 34; radius: Theme.r(8)
+                    color: previewRecommendationMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
+                    Text { anchors.centerIn: parent; text: root.state.preview_playing ? "Пауза превью" : "▶ Превью"; color: Theme.text; font.pixelSize: Theme.fs(10) }
+                    MouseArea { id: previewRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { action: "preview", index: root.selectedRecommendationIndex }) }
+                }
+                Rectangle {
+                    Layout.fillWidth: true; implicitHeight: 34; radius: Theme.r(8)
+                    color: likeRecommendationMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
+                    Text { anchors.centerIn: parent; text: "♥ Нравится"; color: Theme.text; font.pixelSize: Theme.fs(10) }
+                    MouseArea { id: likeRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { action: "like", index: root.selectedRecommendationIndex }) }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Rectangle {
+                    Layout.fillWidth: true; implicitHeight: 32; radius: Theme.r(8)
+                    color: dismissRecommendationMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
+                    Text { anchors.centerIn: parent; text: "Не интересно"; color: Theme.textSecondary; font.pixelSize: Theme.fs(10) }
+                    MouseArea { id: dismissRecommendationMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { action: "dismiss", index: root.selectedRecommendationIndex }) }
+                }
+                Rectangle {
+                    Layout.fillWidth: true; implicitHeight: 32; radius: Theme.r(8)
+                    color: dislikeArtistMouse.pressed ? Theme.surfacePressed : Theme.surfaceHigh
+                    Text { anchors.centerIn: parent; text: "Не рекомендовать исполнителя"; color: Theme.textSecondary; font.pixelSize: Theme.fs(10) }
+                    MouseArea { id: dislikeArtistMouse; anchors.fill: parent; enabled: root.selectedRecommendationIndex >= 0; onClicked: root.command("recommend_action", { action: "dislike_artist", index: root.selectedRecommendationIndex }) }
+                }
+            }
+        }
+    }
+
     Text {
         Layout.fillWidth: true
-        text: "Discord Rich Presence: " + (root.api && root.api.settings.discord ? "включён" : "настройка в параметрах плагина")
+        text: "Discord Rich Presence: " (root.api && root.api.settings.discord ? "включён" : "настройка в параметрах плагина")
         color: Theme.textMuted; font.pixelSize: Theme.fs(10)
     }
 }
