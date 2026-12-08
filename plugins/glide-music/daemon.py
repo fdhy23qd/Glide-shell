@@ -71,6 +71,7 @@ class Engine(QObject):
         self.listen_timer.setInterval(1000)
         self.listen_timer.timeout.connect(self._accumulate_listening)
         self.listen_timer.start()
+        self.app.aboutToQuit.connect(self._record_current_track)
         self.player.positionChanged.connect(self.position_changed)
         self.player.durationChanged.connect(self.duration_changed)
         self.player.playbackStateChanged.connect(self.playback_changed)
