@@ -4,7 +4,7 @@
   "name": "Glide Music",
   "icon": "󰐌",
   "author": "Glide",
-  "description": "Отдельный музыкальный плеер с собственной библиотекой, очередью, MPRIS и Discord Rich Presence",
+  "description": "Отдельный музыкальный плеер с библиотекой, очередью, MPRIS, Discord Rich Presence и персональными рекомендациями",
   "category": "glide-music",
   "categoryName": "Glide Music",
   "categoryIcon": "󰐌",
