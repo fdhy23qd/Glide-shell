@@ -11,6 +11,7 @@ from track_tags import AUDIO_EXTS, read_track_info, read_embedded_cover
 from media_session import create_media_session
 from discord_rpc import DiscordRPC
 from album_art import get_artwork_url
+from recommender import Taste, Recommender, track_key
 
 DATA = Path(os.environ.get("XDG_DATA_HOME", str(Path.home()/".local/share"))) / "glide-music-shell"
 DATA.mkdir(parents=True, exist_ok=True)
@@ -50,6 +51,26 @@ class Engine(QObject):
         self.discord = DiscordRPC(CLIENT_ID)
         self.discord.start()
         self.discord_on = True
+
+        # Персональные рекомендации используют тот же профиль прослушивания,
+        # но работают отдельно от основного движка и не заменяют его MPRIS-сессию.
+        self.taste = Taste()
+        self.recommender = Recommender(self.taste)
+        self.recommendations = []
+        self.recommendation_status = "Нажми «Рекомендации», чтобы подобрать музыку"
+        self.recommender.recommendations_ready.connect(self._on_recommendations)
+        self.recommender.failed.connect(self._on_recommendation_failed)
+        self._listened_ms = 0
+        self._preview_item = None
+        self._preview_soft = set()
+        self.preview_audio = QAudioOutput()
+        self.preview_player = QMediaPlayer()
+        self.preview_player.setAudioOutput(self.preview_audio)
+        self.preview_player.positionChanged.connect(self._preview_position)
+        self.listen_timer = QTimer()
+        self.listen_timer.setInterval(1000)
+        self.listen_timer.timeout.connect(self._accumulate_listening)
+        self.listen_timer.start()
         self.player.positionChanged.connect(self.position_changed)
         self.player.durationChanged.connect(self.duration_changed)
         self.player.playbackStateChanged.connect(self.playback_changed)
@@ -127,6 +148,9 @@ class Engine(QObject):
         self.save()
     def load(self, index, autoplay=True, pos=0):
         if not 0 <= index < len(self.library): return
+        next_path = self.library[index]
+        if self.path and self.path != next_path:
+            self._record_current_track()
         self.current=index; p=self.path
         self._pending_position=int(pos or 0)
         self.player.setSource(QUrl.fromLocalFile(p))
@@ -166,14 +190,102 @@ class Engine(QObject):
             return
         self.cover_url = url or ""
         self.session.set_cover(None, self.cover_url)
+    def _accumulate_listening(self):
+        if self.path and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self._listened_ms += self.listen_timer.interval()
+
+    def _record_current_track(self):
+        if not self.path or self._listened_ms <= 0:
+            return
+        listened = self._listened_ms
+        self._listened_ms = 0
+        info = self.info
+        if info.get("artist"):
+            self.taste.record(info, listened, self.player.duration() or info.get("duration_ms") or 0)
+
+    def _recommendation_library_infos(self):
+        infos = []
+        for path in self.library:
+            info = self._tag_cache.get(path)
+            if info is None:
+                try:
+                    info = read_track_info(path)
+                    self._tag_cache[path] = info
+                except Exception:
+                    continue
+            infos.append({
+                "title": info.get("title", ""),
+                "artist": info.get("artist", ""),
+                "album": info.get("album", ""),
+                "duration_ms": info.get("duration_ms", 0),
+            })
+        return infos
+
+    def _on_recommendations(self, items):
+        self.recommendations = list(items or [])
+        self.recommendation_status = f"Рекомендации: {len(self.recommendations)}" if self.recommendations else "Ничего не нашлось"
+
+    def _on_recommendation_failed(self, message):
+        self.recommendation_status = str(message)
+
+    def _preview_position(self, position):
+        item = self._preview_item
+        if item and position >= 20_000:
+            key = track_key(item.get("artist", ""), item.get("title", ""))
+            if key not in self._preview_soft:
+                self._preview_soft.add(key)
+                self.recommender.feedback(item, 0.5)
+
+    def _recommendation_command(self, data):
+        action = data.get("action", "refresh")
+        index = int(data.get("index", -1))
+        item = self.recommendations[index] if 0 <= index < len(self.recommendations) else None
+        if action == "refresh":
+            infos = self._recommendation_library_infos()
+            if not infos:
+                self.recommendation_status = "Сначала добавь музыку в библиотеку"
+                return
+            self.recommendation_status = "Подбираю рекомендации…"
+            self.recommender.refresh(infos, force=bool(data.get("force", False)))
+        elif action == "preview" and item:
+            url = QUrl(item.get("preview", ""))
+            if not url.isValid() or url.scheme() != "https":
+                self.recommendation_status = "Превью недоступно"
+                return
+            if (self.preview_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                    and self.preview_player.source() == url):
+                self.preview_player.pause()
+                return
+            self.player.pause()
+            self._preview_item = item
+            self.preview_player.setSource(url)
+            self.preview_player.play()
+        elif action == "like" and item:
+            self.taste.bump(item.get("artist", ""), 0.7)
+            self.recommender.feedback(item, 1.0)
+            self.recommendation_status = "Запомнил: нравится"
+        elif action == "dismiss" and item:
+            self.taste.dismiss(item.get("artist", ""), item.get("title", ""))
+            self.recommender.feedback(item, -1.0)
+            self.recommendations = [x for x in self.recommendations
+                if track_key(x.get("artist", ""), x.get("title", "")) != track_key(item.get("artist", ""), item.get("title", ""))]
+        elif action == "dislike_artist" and item:
+            self.taste.dislike_artist(item.get("artist", ""))
+            self.recommender.feedback(item, -1.5)
+            artist = item.get("artist", "").casefold()
+            self.recommendations = [x for x in self.recommendations
+                if x.get("artist", "").casefold() != artist]
+
     def play(self):
+        if self.preview_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.preview_player.stop()
         if self.path: self.player.play()
         elif self.library: self.load(0)
     def pause(self): self.player.pause()
     def toggle(self):
         if self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState: self.pause()
         else: self.play()
-    def stop(self): self.player.stop()
+    def stop(self): self._record_current_track(); self.player.stop()
     def next(self):
         if self.queue:
             p=self.queue.pop(0)
@@ -208,10 +320,13 @@ class Engine(QObject):
             self.player.setPosition(min(self._pending_position,dur)); self._pending_position=0
     def playback_changed(self,state):
         playing=state==QMediaPlayer.PlaybackState.PlayingState
+        if playing and self.preview_player.playbackState() != QMediaPlayer.PlaybackState.StoppedState:
+            self.preview_player.stop()
         self.session.set_status("Playing" if playing else ("Paused" if state==QMediaPlayer.PlaybackState.PausedState else "Stopped"))
         self.update_rpc()
     def media_status_changed(self,status):
         if status==QMediaPlayer.MediaStatus.EndOfMedia:
+            self._record_current_track()
             if self.loop=="one": self.player.setPosition(0); self.player.play()
             else: self.next()
     def update_rpc(self):
@@ -228,12 +343,16 @@ class Engine(QObject):
         self._snapshot={"ok":True,"library":items,"current":self.path,"track":i,
             "position":self.player.position(),"duration":self.player.duration(),
             "playing":self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState,
-            "shuffle":self.shuffle,"loop":self.loop,"volume":self.audio.volume(),"queue":list(self.queue),"artwork_url":self.cover_url}
+            "shuffle":self.shuffle,"loop":self.loop,"volume":self.audio.volume(),"queue":list(self.queue),"artwork_url":self.cover_url,
+            "recommendations":self.recommendations,"recommendation_status":self.recommendation_status,
+            "preview_playing":self.preview_player.playbackState()==QMediaPlayer.PlaybackState.PlayingState}
     def state(self):
         return dict(self._snapshot)
     def command(self,d):
         a=d.get("action","")
         if a=="scan": return {"count":self.scan(d.get("path",""))}
+        if a=="recommend": self._recommendation_command({"action":"refresh","force":d.get("force",False)})
+        elif a=="recommend_action": self._recommendation_command(d)
         if a=="add": self.add_files(d.get("paths",[]))
         elif a=="play": self.play()
         elif a=="pause": self.pause()
