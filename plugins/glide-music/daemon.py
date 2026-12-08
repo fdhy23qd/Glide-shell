@@ -237,7 +237,7 @@ class Engine(QObject):
                 self.recommender.feedback(item, 0.5)
 
     def _recommendation_command(self, data):
-        action = data.get("action", "refresh")
+        action = data.get("recommendation_action", "refresh")
         index = int(data.get("index", -1))
         item = self.recommendations[index] if 0 <= index < len(self.recommendations) else None
         if action == "refresh":
