@@ -5,10 +5,10 @@ import Quickshell.Wayland
 
 // Мастер первого запуска: язык → вид (акцент, тон, анимации; меняется сразу) → остров и док → клавиши → готово.
 // Появляется один раз на новой установке (Prefs.welcome ставит setup.sh), снова — кнопкой в «Виде» или
-// IPC panel welcome. Esc / «Пропустить» — закрыть; Enter / → — дальше, ← — назад.
+// IPC panel welcome. Esc / крестик — закрыть; Enter / → — дальше, ← — назад.
 PanelWindow {
     id: wz
-    required property var root
+    required property var shellRoot
     property int step: 0
     readonly property int steps: 5
     property int dir: 1
@@ -60,6 +60,32 @@ PanelWindow {
         Keys.onReturnPressed: wz.go(1)
         Keys.onRightPressed: wz.go(1)
         Keys.onLeftPressed: wz.go(-1)
+
+        Rectangle {
+            id: closeButton
+            anchors { top: parent.top; right: parent.right; topMargin: 16; rightMargin: 16 }
+            z: 10
+            width: 30; height: 30; radius: Theme.r(10)
+            color: closeMouse.pressed ? Theme.surfacePressed
+                 : closeMouse.containsMouse ? Theme.surfaceHigher : "transparent"
+            scale: closeMouse.pressed ? 0.88 : 1
+            Behavior on color { ColorAnimation { duration: Prefs.ms(110) } }
+            Behavior on scale { NumberAnimation { duration: Prefs.ms(110) } }
+            Text {
+                anchors.centerIn: parent
+                text: String.fromCodePoint(0xF0156)
+                color: Theme.text
+                font.family: Prefs.iconFont
+                font.pixelSize: Theme.fs(15)
+            }
+            MouseArea {
+                id: closeMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: wz.finish()
+            }
+        }
 
         // содержимое шага: въезжает со стороны перехода
         Item {
@@ -221,8 +247,8 @@ PanelWindow {
                 Item { Layout.fillHeight: true }
                 RowLayout {
                     spacing: 10
-                    Btn { text: Tr.t("Открыть панель"); primary: true; onClicked: { wz.finish(); wz.root.open() } }
-                    Btn { text: Tr.t("Настройки"); onClicked: { wz.finish(); wz.root.settingsPage = "look"; wz.root.settingsOpen = true; wz.root.open() } }
+                    Btn { text: Tr.t("Открыть панель"); primary: true; onClicked: { wz.finish(); wz.shellRoot.open() } }
+                    Btn { text: Tr.t("Настройки"); onClicked: { wz.finish(); wz.shellRoot.settingsPage = "look"; wz.shellRoot.settingsOpen = true; wz.shellRoot.open() } }
                 }
             }
         }
@@ -247,7 +273,6 @@ PanelWindow {
             anchors.right: parent.right; anchors.rightMargin: 24
             anchors.bottom: parent.bottom; anchors.bottomMargin: 22
             spacing: 8
-            Btn { visible: wz.step < wz.steps - 1; text: Tr.t("Пропустить"); flat: true; onClicked: wz.finish() }
             Btn { visible: wz.step > 0; text: Tr.t("Назад"); onClicked: wz.go(-1) }
             Btn { visible: wz.step < wz.steps - 1; text: Tr.t("Далее"); primary: true; onClicked: wz.go(1) }
         }
@@ -306,18 +331,16 @@ PanelWindow {
         id: b
         property string text
         property bool primary: false
-        property bool flat: false
         signal clicked()
         implicitWidth: bt.implicitWidth + 32; implicitHeight: 38; radius: Theme.r(19)
         width: implicitWidth; height: implicitHeight
         color: b.primary ? (bMa.pressed ? Theme.accentPressed : bMa.containsMouse ? Theme.accentLight : Prefs.accent)
-             : b.flat ? (bMa.pressed ? Theme.surfacePressed : bMa.containsMouse ? Theme.surfaceHigh : "transparent")
              : (bMa.pressed ? Theme.surfacePressed : bMa.containsMouse ? Theme.surfaceHigher : Theme.surfaceHigh)
         scale: bMa.pressed ? 0.95 : 1
         Behavior on color { ColorAnimation { duration: Prefs.ms(120) } }
         Behavior on scale { NumberAnimation { duration: Prefs.ms(140); easing.type: Easing.OutBack } }
         Text { id: bt; anchors.centerIn: parent; text: b.text; font.pixelSize: Theme.fs(13); font.bold: b.primary
-               color: b.primary ? Theme.accentText : b.flat ? Theme.textSecondary : Theme.text }
+               color: b.primary ? Theme.accentText : Theme.text }
         MouseArea { id: bMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }
     }
 }

@@ -739,7 +739,7 @@ ShellRoot {
     Timer { running: Prefs.warm && Prefs.welcome && !Prefs.welcomeDone && !lockScreen.locked; interval: 800; onTriggered: root.welcomeOpen = true }
     LazyLoader {
         active: root.welcomeOpen
-        Welcome { root: root; screen: root.panelScreen; onDone: root.welcomeOpen = false }
+        Welcome { shellRoot: root; screen: root.panelScreen; onDone: root.welcomeOpen = false }
     }
     // ---- выключение по таймеру (tools/glide-powertimer.sh): состояние для острова и раздела «Питание» ----
     property var powerTimer: null
@@ -1076,7 +1076,7 @@ ShellRoot {
         Core.clipwatch = clipwatch
         Core.wallpaper = wallpaper
         Core.hotkeys = hotkeys
-        console.log("Glide Shell v2.20 (search, context, profiles, settings, ai, island, bar, controls) from " + Quickshell.shellDir)
+        console.log("Glide Shell v2.21 (welcome, search, context, profiles, settings, ai, island, bar, controls) from " + Quickshell.shellDir)
         if (Prefs.cachedRaw) applyDiscovery(Prefs.cachedRaw.trim(), false)
         discover.running = true
         stateInit.running = true
